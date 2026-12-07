@@ -45,6 +45,14 @@ function loadSavedState<T>(key: string, fallback: T): T {
   }
 }
 
+function saveToStorage(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // 용량 초과 시 무시
+  }
+}
+
 /**
  * ============================================================================
  * 월간니하오 (Monthly Nihao) 루트 애플리케이션
@@ -60,6 +68,19 @@ export default function App() {
     return {
       ...INITIAL_SITE_CONFIG,
       ...saved,
+      seo: {
+        ...INITIAL_SITE_CONFIG.seo,
+        ...(saved.seo || {}),
+      },
+      contact: {
+        ...INITIAL_SITE_CONFIG.contact,
+        ...(saved.contact || {}),
+      },
+      social: {
+        ...INITIAL_SITE_CONFIG.social,
+        ...(saved.social || {}),
+      },
+      logoImageUrl: saved.logoImageUrl || INITIAL_SITE_CONFIG.logoImageUrl,
       heroBannerCaptionLeft:
         saved.heroBannerCaptionLeft !== undefined
           ? saved.heroBannerCaptionLeft
@@ -97,46 +118,46 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'public' | 'admin'>('public');
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
-  // 3. 로컬 스토리지 자동 저장 동기화
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(config));
-    } catch {
-      // 용량 초과 시 무시
-    }
-  }, [config]);
+  // 3. 실제 수정 시에만 로컬 스토리지에 저장 (초기 로드 시 기본값 고착 방지)
+  const updateConfig: React.Dispatch<React.SetStateAction<SiteConfig>> = (updater) => {
+    setConfig((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveToStorage(STORAGE_KEYS.config, next);
+      return next;
+    });
+  };
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.articles, JSON.stringify(articles));
-    } catch {
-      // ignore
-    }
-  }, [articles]);
+  const updateArticles: React.Dispatch<React.SetStateAction<MagazineArticle[]>> = (updater) => {
+    setArticles((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveToStorage(STORAGE_KEYS.articles, next);
+      return next;
+    });
+  };
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.portfolio, JSON.stringify(portfolio));
-    } catch {
-      // ignore
-    }
-  }, [portfolio]);
+  const updatePortfolio: React.Dispatch<React.SetStateAction<PortfolioItem[]>> = (updater) => {
+    setPortfolio((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveToStorage(STORAGE_KEYS.portfolio, next);
+      return next;
+    });
+  };
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.services, JSON.stringify(services));
-    } catch {
-      // ignore
-    }
-  }, [services]);
+  const updateServices: React.Dispatch<React.SetStateAction<ServicePackage[]>> = (updater) => {
+    setServices((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveToStorage(STORAGE_KEYS.services, next);
+      return next;
+    });
+  };
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.inquiries, JSON.stringify(inquiries));
-    } catch {
-      // ignore
-    }
-  }, [inquiries]);
+  const updateInquiries: React.Dispatch<React.SetStateAction<InquiryItem[]>> = (updater) => {
+    setInquiries((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveToStorage(STORAGE_KEYS.inquiries, next);
+      return next;
+    });
+  };
 
   // 4. 테마 색상(배경·주황 포인트 컬러) 및 서체 CSS 변수 실시간 반영
   useEffect(() => {
@@ -206,7 +227,7 @@ export default function App() {
       createdAt: formattedDate,
       status: '답변 대기',
     };
-    setInquiries((prev) => [newItem, ...prev]);
+    updateInquiries((prev) => [newItem, ...prev]);
   };
 
   // 초기 샘플 데이터 전체 복원
@@ -228,11 +249,11 @@ export default function App() {
         portfolio={portfolio}
         services={services}
         inquiries={inquiries}
-        onUpdateConfig={setConfig}
-        onUpdateArticles={setArticles}
-        onUpdatePortfolio={setPortfolio}
-        onUpdateServices={setServices}
-        onUpdateInquiries={setInquiries}
+        onUpdateConfig={updateConfig}
+        onUpdateArticles={updateArticles}
+        onUpdatePortfolio={updatePortfolio}
+        onUpdateServices={updateServices}
+        onUpdateInquiries={updateInquiries}
         onResetDefaults={handleResetDefaults}
         onExitToSite={() => {
           setViewMode('public');

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen } from 'lucide-react';
 import { SiteConfig } from '../types/cms';
 
@@ -21,6 +21,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onJumpContact,
 }) => {
   const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+  }, [config.heroImageUrl]);
 
   // 보라색 그라데이션 투명도 계산 (관리자 대시보드에서 실시간 조절 가능)
   const purpleAlpha = Math.max(0, Math.min(100, config.heroPurpleGradientOpacity)) / 100;

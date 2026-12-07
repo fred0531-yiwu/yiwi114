@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Menu, SlidersHorizontal, X } from 'lucide-react';
 
 interface NavbarProps {
@@ -31,6 +31,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoImageUrl]);
 
   const navLinks = [
     { label: '홈', href: '#home' },

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -170,9 +170,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingPortfolio, setEditingPortfolio] = useState<PortfolioItem | null>(null);
   const [isPortfolioFormOpen, setIsPortfolioFormOpen] = useState(false);
 
+  const toastTimerRef = useRef<number | null>(null);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 2800);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage('');
+      toastTimerRef.current = null;
+    }, 2800);
   };
 
   /**
@@ -308,25 +316,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!editingArticle || !editingArticle.title.trim()) return;
 
-    const exists = articles.some((a) => a.id === editingArticle.id);
-    const updated = exists
-      ? articles.map((a) => (a.id === editingArticle.id ? editingArticle : a))
-      : [editingArticle, ...articles];
-
-    onUpdateArticles(updated);
+    const target = editingArticle;
+    const exists = articles.some((a) => a.id === target.id);
+    onUpdateArticles((prev) =>
+      prev.some((a) => a.id === target.id)
+        ? prev.map((a) => (a.id === target.id ? target : a))
+        : [target, ...prev]
+    );
     setIsArticleFormOpen(false);
     setEditingArticle(null);
     showToast(exists ? '게시글이 수정되었습니다.' : '새 게시글이 등록되었습니다.');
   };
 
   const handleDeleteArticle = (id: string) => {
-    onUpdateArticles(articles.filter((a) => a.id !== id));
+    onUpdateArticles((prev) => prev.filter((a) => a.id !== id));
     showToast('게시글이 삭제되었습니다.');
   };
 
   const handleToggleArticleStatus = (id: string) => {
-    onUpdateArticles(
-      articles.map((a) =>
+    onUpdateArticles((prev) =>
+      prev.map((a) =>
         a.id === id
           ? { ...a, status: a.status === '게시됨' ? '임시저장' : '게시됨' }
           : a
@@ -356,19 +365,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!editingPortfolio || !editingPortfolio.title.trim()) return;
 
-    const exists = portfolio.some((p) => p.id === editingPortfolio.id);
-    const updated = exists
-      ? portfolio.map((p) => (p.id === editingPortfolio.id ? editingPortfolio : p))
-      : [editingPortfolio, ...portfolio];
-
-    onUpdatePortfolio(updated);
+    const target = editingPortfolio;
+    const exists = portfolio.some((p) => p.id === target.id);
+    onUpdatePortfolio((prev) =>
+      prev.some((p) => p.id === target.id)
+        ? prev.map((p) => (p.id === target.id ? target : p))
+        : [target, ...prev]
+    );
     setIsPortfolioFormOpen(false);
     setEditingPortfolio(null);
     showToast(exists ? '포트폴리오가 수정되었습니다.' : '새 9:16 포트폴리오가 추가되었습니다.');
   };
 
   const handleDeletePortfolio = (id: string) => {
-    onUpdatePortfolio(portfolio.filter((p) => p.id !== id));
+    onUpdatePortfolio((prev) => prev.filter((p) => p.id !== id));
     showToast('포트폴리오 항목이 삭제되었습니다.');
   };
 

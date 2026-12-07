@@ -1,0 +1,6 @@
+{
+  "name": "월간니하오 — 프리미엄 한중 비즈니스 매거진 & 광고 에이전시",
+  "description": "현대적이고 감각적인 흑백·오렌지 에디토리얼 디자인과 실시간 관리자 CMS를 갖춘 월간잡지 광고 및 디자인 전문 기업 월간니하오 공식 웹사이트입니다.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

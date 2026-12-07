@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   월간니하오 전역 디자인 토큰 및 유틸리티 스타일
+   - 관리자 대시보드에서 실시간으로 변경하는 CSS 변수를 정의합니다.
+   ============================================================================ */
+:root {
+  --site-bg: #050505;
+  --site-surface: #0e0e11;
+  --site-border: rgba(255, 255, 255, 0.08);
+  --site-accent: #f97316;
+  --site-accent-hover: #ea580c;
+  --site-font-display: 'Noto Sans KR', 'Outfit', sans-serif;
+  --site-font-body: 'Noto Sans KR', 'Plus Jakarta Sans', sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--site-bg);
+    color: #f5f5f5;
+    font-family: var(--site-font-body);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--site-bg);
+    color: #f5f5f5;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display-editorial {
+    font-family: var(--site-font-display);
+    text-wrap: balance;
+  }
+}
+
+/* 숫자 테이블 및 지표 정렬을 위한 고정폭 숫자 유틸리티 */
+.tabular-nums-strict {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* 커스텀 스크롤바 (다크 럭셔리 톤) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #050505;
+}
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* 접근성: 동작 감소 선호 사용자 대응 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

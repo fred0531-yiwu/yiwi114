@@ -34,6 +34,9 @@ const STORAGE_KEYS = {
   inquiries: 'monthly_nihao_inquiries_v1',
 };
 
+const BUILD_DATA_VERSION_KEY = 'monthly_nihao_build_ver';
+const CURRENT_BUILD_DATA_VERSION = '2026-12-07-r3';
+
 /** 안전하게 JSON을 파싱하여 초기 상태를 불러오는 유틸리티 */
 function loadSavedState<T>(key: string, fallback: T): T {
   try {
@@ -45,8 +48,72 @@ function loadSavedState<T>(key: string, fallback: T): T {
   }
 }
 
+/**
+ * 이전 배포 시 자동 저장된 구버전 기본 데이터(미편집 스냅샷)가
+ * 최신 배포 버전의 화면과 데이터를 덮어쓰지 않도록 정리합니다.
+ * 단, 사용자가 직접 업로드한 이미지나 수정한 콘텐츠는 보존합니다.
+ */
+function cleanupStaleSnapshotIfNeeded() {
+  try {
+    if (window.localStorage.getItem(BUILD_DATA_VERSION_KEY) === CURRENT_BUILD_DATA_VERSION) {
+      return;
+    }
+
+    const savedPortfolio = loadSavedState<PortfolioItem[] | null>(STORAGE_KEYS.portfolio, null);
+    if (Array.isArray(savedPortfolio)) {
+      const hasCustomUpload = savedPortfolio.some(
+        (p) => typeof p.imageUrl === 'string' && p.imageUrl.startsWith('data:')
+      );
+      const validCategories: PortfolioCategory[] = ['물류', '식당', '스포츠', '공장', '생활', '기타'];
+      const hasLegacyCategory = savedPortfolio.some((p) => !validCategories.includes(p.category));
+      if (!hasCustomUpload && (hasLegacyCategory || savedPortfolio.length === INITIAL_PORTFOLIO.length)) {
+        window.localStorage.removeItem(STORAGE_KEYS.portfolio);
+      }
+    }
+
+    const savedArticles = loadSavedState<MagazineArticle[] | null>(STORAGE_KEYS.articles, null);
+    if (Array.isArray(savedArticles)) {
+      const hasCustomUpload = savedArticles.some(
+        (a) => typeof a.coverImageUrl === 'string' && a.coverImageUrl.startsWith('data:')
+      );
+      const defaultIds = new Set(INITIAL_ARTICLES.map((a) => a.id));
+      const hasCustomArticle = savedArticles.some((a) => !defaultIds.has(a.id));
+      if (!hasCustomUpload && !hasCustomArticle) {
+        window.localStorage.removeItem(STORAGE_KEYS.articles);
+      }
+    }
+
+    const savedConfig = loadSavedState<Partial<SiteConfig> | null>(STORAGE_KEYS.config, null);
+    if (savedConfig) {
+      const hasCustomMedia =
+        Boolean(savedConfig.logoImageUrl?.startsWith('data:')) ||
+        Boolean(savedConfig.heroImageUrl?.startsWith('data:'));
+      const hasCustomHeadline =
+        Boolean(savedConfig.heroTitle && savedConfig.heroTitle !== INITIAL_SITE_CONFIG.heroTitle) ||
+        Boolean(savedConfig.brandName && savedConfig.brandName !== INITIAL_SITE_CONFIG.brandName);
+      if (!hasCustomMedia && !hasCustomHeadline && savedConfig.heroBannerCaptionRight === undefined) {
+        window.localStorage.removeItem(STORAGE_KEYS.config);
+      }
+    }
+
+    const savedServices = loadSavedState<ServicePackage[] | null>(STORAGE_KEYS.services, null);
+    if (Array.isArray(savedServices)) {
+      const defaultTitles = new Set(INITIAL_SERVICES.map((s) => s.title));
+      const allDefaultTitles = savedServices.every((s) => defaultTitles.has(s.title));
+      if (allDefaultTitles) {
+        window.localStorage.removeItem(STORAGE_KEYS.services);
+      }
+    }
+
+    window.localStorage.setItem(BUILD_DATA_VERSION_KEY, CURRENT_BUILD_DATA_VERSION);
+  } catch {
+    // 스토리지 접근 불가 환경 무시
+  }
+}
+
 function saveToStorage(key: string, value: unknown) {
   try {
+    window.localStorage.setItem(BUILD_DATA_VERSION_KEY, CURRENT_BUILD_DATA_VERSION);
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // 용량 초과 시 무시
@@ -62,6 +129,10 @@ function saveToStorage(key: string, value: unknown) {
  * ============================================================================
  */
 export default function App() {
+  useState(() => {
+    cleanupStaleSnapshotIfNeeded();
+  });
+
   // 1. 사이트 전역 설정 및 CMS 데이터 상태 관리
   const [config, setConfig] = useState<SiteConfig>(() => {
     const saved = loadSavedState(STORAGE_KEYS.config, INITIAL_SITE_CONFIG);

@@ -447,6 +447,12 @@ export const YiwuLifeSection: React.FC<{
                   src={activeArticle.coverImageUrl}
                   alt={activeArticle.title}
                   referrerPolicy="no-referrer"
+                  onError={() =>
+                    setBrokenImages((prev) => ({
+                      ...prev,
+                      [`${activeArticle.id}::${activeArticle.coverImageUrl}`]: true,
+                    }))
+                  }
                   className="h-full w-full object-cover"
                 />
               )}

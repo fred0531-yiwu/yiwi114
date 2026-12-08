@@ -16,7 +16,7 @@ interface ContactSectionProps {
   config: SiteConfig;
   services: ServicePackage[];
   preselectedService: string;
-  onSubmitInquiry: (inquiry: Omit<InquiryItem, 'id' | 'createdAt' | 'status'>) => void;
+  onSubmitInquiry: (inquiry: Omit<InquiryItem, 'id' | 'createdAt' | 'status'>) => Promise<void>;
 }
 
 /**
@@ -41,6 +41,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   const [budgetRange, setBudgetRange] = useState('100만 원 ~ 300만 원');
   const [message, setMessage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
 
   // 서비스 섹션에서 특정 패키지를 클릭해 넘어온 경우 선택값 동기화
@@ -50,9 +51,10 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
     }
   }, [preselectedService]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setSubmittedSuccess(false);
 
     if (!companyOrName.trim() || !contactInfo.trim() || !email.trim() || !message.trim()) {
       setErrorMsg('기업명/담당자명, 연락처, 이메일, 문의 내용을 모두 입력해 주세요.');
@@ -65,20 +67,27 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
       return;
     }
 
-    onSubmitInquiry({
-      companyOrName: companyOrName.trim(),
-      contactInfo: contactInfo.trim(),
-      email: email.trim(),
-      serviceInterest,
-      budgetRange,
-      message: message.trim(),
-    });
+    setIsSubmitting(true);
+    try {
+      await onSubmitInquiry({
+        companyOrName: companyOrName.trim(),
+        contactInfo: contactInfo.trim(),
+        email: email.trim(),
+        serviceInterest,
+        budgetRange,
+        message: message.trim(),
+      });
 
-    setCompanyOrName('');
-    setContactInfo('');
-    setEmail('');
-    setMessage('');
-    setSubmittedSuccess(true);
+      setCompanyOrName('');
+      setContactInfo('');
+      setEmail('');
+      setMessage('');
+      setSubmittedSuccess(true);
+    } catch {
+      setErrorMsg('문의 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -348,11 +357,12 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                 </p>
                 <button
                   type="submit"
-                  className="inline-flex min-h-[46px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-6 py-3 text-sm font-semibold text-neutral-950 transition-all duration-150 hover:brightness-110"
+                  disabled={isSubmitting}
+                  className="inline-flex min-h-[46px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-6 py-3 text-sm font-semibold text-neutral-950 transition-all duration-150 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                   style={{ backgroundColor: config.accentColor }}
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  <span>문의 접수하기</span>
+                  <span>{isSubmitting ? '접수 중...' : '문의 접수하기'}</span>
                 </button>
               </div>
             </form>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, Menu, SlidersHorizontal, X } from 'lucide-react';
+import { DEFAULT_LOGO_URL } from '../utils/imageUtils';
 
 interface NavbarProps {
   /** 브랜드 로고 텍스트 (실시간 편집 반영) */
@@ -30,10 +31,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   onAdminAction,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [logoError, setLogoError] = useState(false);
+  const [logoSrc, setLogoSrc] = useState(logoImageUrl || DEFAULT_LOGO_URL);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   useEffect(() => {
-    setLogoError(false);
+    setLogoSrc(logoImageUrl || DEFAULT_LOGO_URL);
+    setLogoFailed(false);
   }, [logoImageUrl]);
 
   const navLinks = [
@@ -64,12 +67,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           }}
           className="font-display-editorial inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4"
         >
-          {logoImageUrl && !logoError && (
+          {logoSrc && !logoFailed && (
             <img
-              src={logoImageUrl}
+              src={logoSrc}
               alt={`${brandName} 로고`}
               referrerPolicy="no-referrer"
-              onError={() => setLogoError(true)}
+              onError={() => {
+                if (logoSrc !== DEFAULT_LOGO_URL) {
+                  setLogoSrc(DEFAULT_LOGO_URL);
+                } else {
+                  setLogoFailed(true);
+                }
+              }}
               className="h-9 w-9 shrink-0 rounded-full object-cover"
             />
           )}

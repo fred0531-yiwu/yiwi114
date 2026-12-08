@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { SiteConfig } from '../types/cms';
+import { DEFAULT_LOGO_URL } from '../utils/imageUtils';
 
 interface FooterProps {
   config: SiteConfig;
@@ -13,16 +14,31 @@ interface FooterProps {
  * ============================================================================
  */
 export const Footer: React.FC<FooterProps> = ({ config, onAdminAction }) => {
+  const [logoSrc, setLogoSrc] = useState(config.logoImageUrl || DEFAULT_LOGO_URL);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoSrc(config.logoImageUrl || DEFAULT_LOGO_URL);
+    setLogoFailed(false);
+  }, [config.logoImageUrl]);
+
   return (
     <footer className="bg-[#050505] py-12">
       <div className="mx-auto max-w-[1280px] px-5 sm:px-8">
         <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-8 md:flex-row md:items-center">
           <div className="flex items-center gap-3.5">
-            {config.logoImageUrl && (
+            {logoSrc && !logoFailed && (
               <img
-                src={config.logoImageUrl}
+                src={logoSrc}
                 alt={`${config.brandName} 로고`}
                 referrerPolicy="no-referrer"
+                onError={() => {
+                  if (logoSrc !== DEFAULT_LOGO_URL) {
+                    setLogoSrc(DEFAULT_LOGO_URL);
+                  } else {
+                    setLogoFailed(true);
+                  }
+                }}
                 className="h-11 w-11 shrink-0 rounded-full object-cover"
               />
             )}

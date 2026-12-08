@@ -1,0 +1,348 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'fred0531@naver.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+        'brandName', 'logoImageUrl', 'brandTagline', 'heroKicker', 'heroTitle',
+        'heroSubtitle', 'heroPrimaryCta', 'heroSecondaryCta', 'heroImageUrl',
+        'heroPurpleGradientOpacity', 'backgroundColor', 'accentColor', 'fontPreset',
+        'latestIssueLabel', 'heroMetrics', 'seo', 'contact', 'social',
+        'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'brandName', 'logoImageUrl', 'brandTagline', 'heroKicker', 'heroTitle',
+        'heroSubtitle', 'heroPrimaryCta', 'heroSecondaryCta', 'heroImageUrl',
+        'heroBannerCaptionLeft', 'heroBannerCaptionRight',
+        'heroPurpleGradientOpacity', 'backgroundColor', 'accentColor', 'fontPreset',
+        'latestIssueLabel', 'heroMetrics', 'seo', 'contact', 'social',
+        'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 100
+      && data.logoImageUrl is string && data.logoImageUrl.size() <= 350000
+      && data.brandTagline is string && data.brandTagline.size() <= 200
+      && data.heroKicker is string && data.heroKicker.size() <= 200
+      && data.heroTitle is string && data.heroTitle.size() >= 1 && data.heroTitle.size() <= 300
+      && data.heroSubtitle is string && data.heroSubtitle.size() <= 1000
+      && data.heroPrimaryCta is string && data.heroPrimaryCta.size() >= 1 && data.heroPrimaryCta.size() <= 80
+      && data.heroSecondaryCta is string && data.heroSecondaryCta.size() >= 1 && data.heroSecondaryCta.size() <= 80
+      && data.heroImageUrl is string && data.heroImageUrl.size() <= 500000
+      && (!('heroBannerCaptionLeft' in data) || (data.heroBannerCaptionLeft is string && data.heroBannerCaptionLeft.size() <= 200))
+      && (!('heroBannerCaptionRight' in data) || (data.heroBannerCaptionRight is string && data.heroBannerCaptionRight.size() <= 200))
+      && data.heroPurpleGradientOpacity is number && data.heroPurpleGradientOpacity >= 0 && data.heroPurpleGradientOpacity <= 100
+      && data.backgroundColor is string && data.backgroundColor.size() >= 4 && data.backgroundColor.size() <= 30
+      && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 30
+      && data.fontPreset in ['editorial-sans', 'luxury-serif', 'modern-grotesk', 'clean-ibm']
+      && data.latestIssueLabel is string && data.latestIssueLabel.size() <= 120
+      && data.heroMetrics is list && data.heroMetrics.size() >= 1 && data.heroMetrics.size() <= 8
+      && data.heroMetrics[0] is map
+      && data.heroMetrics[0].id is string && data.heroMetrics[0].id.size() >= 1 && data.heroMetrics[0].id.size() <= 64
+      && data.heroMetrics[0].value is string && data.heroMetrics[0].value.size() <= 60
+      && data.heroMetrics[0].label is string && data.heroMetrics[0].label.size() <= 120
+      && data.seo is map
+      && data.seo.keys().hasAll(['title', 'description', 'keywords', 'ogSiteName'])
+      && data.seo.keys().hasOnly(['title', 'description', 'keywords', 'ogSiteName'])
+      && data.seo.title is string && data.seo.title.size() <= 200
+      && data.seo.description is string && data.seo.description.size() <= 600
+      && data.seo.keywords is string && data.seo.keywords.size() <= 400
+      && data.seo.ogSiteName is string && data.seo.ogSiteName.size() <= 100
+      && data.contact is map
+      && data.contact.keys().hasAll(['phone', 'email', 'seoulOffice', 'yiwuOffice', 'businessHours'])
+      && data.contact.keys().hasOnly(['phone', 'email', 'seoulOffice', 'yiwuOffice', 'businessHours'])
+      && data.contact.phone is string && data.contact.phone.size() <= 100
+      && data.contact.email is string && data.contact.email.size() <= 200
+      && data.contact.seoulOffice is string && data.contact.seoulOffice.size() <= 250
+      && data.contact.yiwuOffice is string && data.contact.yiwuOffice.size() <= 250
+      && data.contact.businessHours is string && data.contact.businessHours.size() <= 200
+      && data.social is map
+      && data.social.keys().hasAll(['instagram', 'youtube', 'naverBlog', 'kakaoChannel', 'wechatId'])
+      && data.social.keys().hasOnly(['instagram', 'youtube', 'naverBlog', 'kakaoChannel', 'wechatId'])
+      && data.social.instagram is string && data.social.instagram.size() <= 300
+      && data.social.youtube is string && data.social.youtube.size() <= 300
+      && data.social.naverBlog is string && data.social.naverBlog.size() <= 300
+      && data.social.kakaoChannel is string && data.social.kakaoChannel.size() <= 300
+      && data.social.wechatId is string && data.social.wechatId.size() <= 100
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedBy == request.auth.uid
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'category', 'issueNumber', 'publishedAt', 'author',
+        'readTime', 'summary', 'content', 'featured', 'status', 'sortOrder',
+        'authorUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'title', 'category', 'issueNumber', 'publishedAt', 'author',
+        'readTime', 'summary', 'content', 'coverImageUrl', 'featured', 'status',
+        'sortOrder', 'authorUid', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+      && data.category in ['매거진', '편한 이우생활', '공지사항']
+      && data.issueNumber is string && data.issueNumber.size() <= 100
+      && data.publishedAt is string && data.publishedAt.size() <= 60
+      && data.author is string && data.author.size() <= 100
+      && data.readTime is string && data.readTime.size() <= 40
+      && data.summary is string && data.summary.size() <= 1000
+      && data.content is string && data.content.size() <= 20000
+      && (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 500000))
+      && data.featured is bool
+      && data.status in ['게시됨', '임시저장']
+      && data.sortOrder is number
+      && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPortfolio(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'client', 'category', 'issueOrYear', 'imageUrl',
+        'summary', 'deliverables', 'sortOrder', 'authorUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'title', 'client', 'category', 'issueOrYear', 'imageUrl',
+        'summary', 'deliverables', 'fallbackTone', 'sortOrder', 'authorUid',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+      && data.client is string && data.client.size() >= 1 && data.client.size() <= 150
+      && data.category in ['물류', '식당', '스포츠', '공장', '생활', '기타']
+      && data.issueOrYear is string && data.issueOrYear.size() <= 100
+      && data.imageUrl is string && data.imageUrl.size() <= 500000
+      && data.summary is string && data.summary.size() <= 2000
+      && data.deliverables is string && data.deliverables.size() <= 300
+      && (!('fallbackTone' in data) || (data.fallbackTone in ['orange', 'plum', 'slate', 'amber']))
+      && data.sortOrder is number
+      && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+        'id', 'numberLabel', 'iconName', 'title', 'subtitle', 'description',
+        'deliverables', 'startingPrice', 'duration', 'sortOrder', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'numberLabel', 'iconName', 'title', 'subtitle', 'description',
+        'deliverables', 'startingPrice', 'duration', 'sortOrder', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.numberLabel is string && data.numberLabel.size() >= 1 && data.numberLabel.size() <= 20
+      && data.iconName in ['PenTool', 'Globe', 'BookOpen', 'Compass']
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+      && data.subtitle is string && data.subtitle.size() <= 200
+      && data.description is string && data.description.size() <= 1000
+      && data.deliverables is list && data.deliverables.size() >= 1 && data.deliverables.size() <= 12
+      && data.deliverables[0] is string && data.deliverables[0].size() <= 200
+      && data.startingPrice is string && data.startingPrice.size() <= 80
+      && data.duration is string && data.duration.size() <= 80
+      && data.sortOrder is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'companyOrName', 'contactInfo', 'email', 'serviceInterest',
+        'budgetRange', 'message', 'createdAtLabel', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'companyOrName', 'contactInfo', 'email', 'serviceInterest',
+        'budgetRange', 'message', 'createdAtLabel', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.companyOrName is string && data.companyOrName.size() >= 1 && data.companyOrName.size() <= 150
+      && data.contactInfo is string && data.contactInfo.size() >= 1 && data.contactInfo.size() <= 100
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 200 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+      && data.serviceInterest is string && data.serviceInterest.size() >= 1 && data.serviceInterest.size() <= 200
+      && data.budgetRange is string && data.budgetRange.size() >= 1 && data.budgetRange.size() <= 100
+      && data.message is string && data.message.size() >= 1 && data.message.size() <= 5000
+      && data.createdAtLabel is string && data.createdAtLabel.size() <= 60
+      && data.status in ['답변 대기', '상담 완료']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Security Rules
+
+    // SiteConfig: Public single-doc read ('main'), Admin-only write
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if isVerified() && isAdmin();
+      allow create: if isVerified()
+        && isValidId(configId) && configId == 'main'
+        && isValidSiteConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(configId) && configId == 'main'
+        && isValidSiteConfig(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brandName', 'logoImageUrl', 'brandTagline', 'heroKicker', 'heroTitle',
+          'heroSubtitle', 'heroPrimaryCta', 'heroSecondaryCta', 'heroImageUrl',
+          'heroBannerCaptionLeft', 'heroBannerCaptionRight',
+          'heroPurpleGradientOpacity', 'backgroundColor', 'accentColor', 'fontPreset',
+          'latestIssueLabel', 'heroMetrics', 'seo', 'contact', 'social',
+          'updatedBy', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(configId) && configId == 'main' && isAdmin();
+    }
+
+    // Articles: Published public read, Admin full CRUD
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().status == '게시됨' || (isVerified() && isAdmin()));
+      allow list: if resource.data.status == '게시됨' || (isVerified() && isAdmin());
+      allow create: if isVerified()
+        && isValidId(articleId)
+        && isValidArticle(incoming())
+        && incoming().id == articleId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(articleId)
+        && isValidArticle(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['coverImageUrl', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'issueNumber', 'publishedAt', 'author',
+            'readTime', 'summary', 'content', 'coverImageUrl', 'featured',
+            'status', 'sortOrder', 'updatedAt'
+          ])
+        )
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(articleId) && isAdmin();
+    }
+
+    // Portfolio: Public read for ordered catalog items, Admin full CRUD
+    match /portfolio/{portfolioId} {
+      allow get: if isValidId(portfolioId);
+      allow list: if resource.data.sortOrder >= 0 || (isVerified() && isAdmin());
+      allow create: if isVerified()
+        && isValidId(portfolioId)
+        && isValidPortfolio(incoming())
+        && incoming().id == portfolioId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(portfolioId)
+        && isValidPortfolio(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'client', 'category', 'issueOrYear', 'imageUrl',
+            'summary', 'deliverables', 'fallbackTone', 'sortOrder', 'updatedAt'
+          ])
+        )
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(portfolioId) && isAdmin();
+    }
+
+    // Services: Public read for ordered packages, Admin full CRUD
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.sortOrder >= 0 || (isVerified() && isAdmin());
+      allow create: if isVerified()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().id == serviceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'numberLabel', 'iconName', 'title', 'subtitle', 'description',
+          'deliverables', 'startingPrice', 'duration', 'sortOrder', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(serviceId) && isAdmin();
+    }
+
+    // Inquiries (PII): Public create only (status locked to '답변 대기'), Admin read/update/delete
+    match /inquiries/{inquiryId} {
+      allow get: if isVerified() && isValidId(inquiryId) && isAdmin();
+      allow list: if isVerified() && isAdmin();
+      allow create: if isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == inquiryId
+        && incoming().status == '답변 대기'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(inquiryId) && isAdmin();
+    }
+
+    // Admins allowlist: Self-get only, client writes strictly forbidden
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

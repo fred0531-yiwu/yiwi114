@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { ContactSection } from './components/ContactSection';
@@ -16,6 +17,23 @@ import {
   INITIAL_SERVICES,
   INITIAL_SITE_CONFIG,
 } from './data/initialData';
+import { auth, verifyAdminUser } from './firebase';
+import {
+  createInquiryInFirestore,
+  deleteArticleFromFirestore,
+  deleteInquiryFromFirestore,
+  deletePortfolioFromFirestore,
+  fetchCmsFromFirestore,
+  saveArticleToFirestore,
+  savePortfolioToFirestore,
+  saveServicesToFirestore,
+  saveSiteConfigToFirestore,
+  syncAllCmsToFirestore,
+  toggleArticleStatusInFirestore,
+  toggleInquiryStatusInFirestore,
+  updateArticleCoverInFirestore,
+  updatePortfolioImageInFirestore,
+} from './services/cmsFirestore';
 import {
   InquiryItem,
   MagazineArticle,
@@ -24,8 +42,20 @@ import {
   ServicePackage,
   SiteConfig,
 } from './types/cms';
+import {
+  DEFAULT_HERO_IMAGE_URL,
+  DEFAULT_LOGO_URL,
+  sanitizeLoadedImageUrl,
+} from './utils/imageUtils';
 
-/** 로컬 스토리지 저장 키 (새로고침 후에도 관리자 편집 내용 유지) */
+const INITIAL_ARTICLE_IMAGE_MAP = new Map(
+  INITIAL_ARTICLES.map((a) => [a.id, a.coverImageUrl || ''])
+);
+const INITIAL_PORTFOLIO_IMAGE_MAP = new Map(
+  INITIAL_PORTFOLIO.map((p) => [p.id, p.imageUrl || ''])
+);
+
+/** 로컬 스토리지 캐시 키 (최초 서버 등록 전 임시 보존 및 빠른 초기 렌더링용) */
 const STORAGE_KEYS = {
   config: 'monthly_nihao_config_v1',
   articles: 'monthly_nihao_articles_v1',
@@ -37,7 +67,6 @@ const STORAGE_KEYS = {
 const BUILD_DATA_VERSION_KEY = 'monthly_nihao_build_ver';
 const CURRENT_BUILD_DATA_VERSION = '2026-12-07-r3';
 
-/** 안전하게 JSON을 파싱하여 초기 상태를 불러오는 유틸리티 */
 function loadSavedState<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
@@ -48,11 +77,6 @@ function loadSavedState<T>(key: string, fallback: T): T {
   }
 }
 
-/**
- * 이전 배포 시 자동 저장된 구버전 기본 데이터(미편집 스냅샷)가
- * 최신 배포 버전의 화면과 데이터를 덮어쓰지 않도록 정리합니다.
- * 단, 사용자가 직접 업로드한 이미지나 수정한 콘텐츠는 보존합니다.
- */
 function cleanupStaleSnapshotIfNeeded() {
   try {
     if (window.localStorage.getItem(BUILD_DATA_VERSION_KEY) === CURRENT_BUILD_DATA_VERSION) {
@@ -120,12 +144,47 @@ function saveToStorage(key: string, value: unknown) {
   }
 }
 
+function normalizeConfig(saved: Partial<SiteConfig>): SiteConfig {
+  return {
+    ...INITIAL_SITE_CONFIG,
+    ...saved,
+    seo: {
+      ...INITIAL_SITE_CONFIG.seo,
+      ...(saved.seo || {}),
+    },
+    contact: {
+      ...INITIAL_SITE_CONFIG.contact,
+      ...(saved.contact || {}),
+    },
+    social: {
+      ...INITIAL_SITE_CONFIG.social,
+      ...(saved.social || {}),
+    },
+    logoImageUrl: sanitizeLoadedImageUrl(saved.logoImageUrl, DEFAULT_LOGO_URL),
+    heroImageUrl: sanitizeLoadedImageUrl(
+      saved.heroImageUrl,
+      INITIAL_SITE_CONFIG.heroImageUrl || DEFAULT_HERO_IMAGE_URL
+    ),
+    heroBannerCaptionLeft:
+      saved.heroBannerCaptionLeft !== undefined
+        ? saved.heroBannerCaptionLeft
+        : saved.brandTagline || INITIAL_SITE_CONFIG.heroBannerCaptionLeft,
+    heroBannerCaptionRight:
+      saved.heroBannerCaptionRight !== undefined
+        ? saved.heroBannerCaptionRight
+        : INITIAL_SITE_CONFIG.heroBannerCaptionRight,
+    heroMetrics:
+      Array.isArray(saved.heroMetrics) && saved.heroMetrics.length > 0
+        ? saved.heroMetrics
+        : INITIAL_SITE_CONFIG.heroMetrics,
+  };
+}
+
 /**
  * ============================================================================
  * 월간니하오 (Monthly Nihao) 루트 애플리케이션
- * - 프론트엔드 브랜드 웹사이트와 실시간 관리자 대시보드(CMS)가 통합된 구조입니다.
- * - useState 및 useEffect를 사용하여 테마 색상, 서체, SEO 메타 태그,
- *   게시글 및 9:16 포트폴리오 데이터를 실시간으로 동기화합니다.
+ * - Firebase Firestore + Firebase Google Auth가 연동되어 모든 관리자 편집과
+ *   문의 내역이 배포 환경과 기기를 넘어 실시간 영구 저장됩니다.
  * ============================================================================
  */
 export default function App() {
@@ -134,40 +193,18 @@ export default function App() {
   });
 
   // 1. 사이트 전역 설정 및 CMS 데이터 상태 관리
-  const [config, setConfig] = useState<SiteConfig>(() => {
-    const saved = loadSavedState(STORAGE_KEYS.config, INITIAL_SITE_CONFIG);
-    return {
-      ...INITIAL_SITE_CONFIG,
-      ...saved,
-      seo: {
-        ...INITIAL_SITE_CONFIG.seo,
-        ...(saved.seo || {}),
-      },
-      contact: {
-        ...INITIAL_SITE_CONFIG.contact,
-        ...(saved.contact || {}),
-      },
-      social: {
-        ...INITIAL_SITE_CONFIG.social,
-        ...(saved.social || {}),
-      },
-      logoImageUrl: saved.logoImageUrl || INITIAL_SITE_CONFIG.logoImageUrl,
-      heroBannerCaptionLeft:
-        saved.heroBannerCaptionLeft !== undefined
-          ? saved.heroBannerCaptionLeft
-          : saved.brandTagline || INITIAL_SITE_CONFIG.heroBannerCaptionLeft,
-      heroBannerCaptionRight:
-        saved.heroBannerCaptionRight !== undefined
-          ? saved.heroBannerCaptionRight
-          : INITIAL_SITE_CONFIG.heroBannerCaptionRight,
-      heroMetrics:
-        Array.isArray(saved.heroMetrics) && saved.heroMetrics.length > 0
-          ? saved.heroMetrics
-          : INITIAL_SITE_CONFIG.heroMetrics,
-    };
-  });
+  const [config, setConfig] = useState<SiteConfig>(() =>
+    normalizeConfig(loadSavedState(STORAGE_KEYS.config, INITIAL_SITE_CONFIG))
+  );
   const [articles, setArticles] = useState<MagazineArticle[]>(() =>
-    loadSavedState(STORAGE_KEYS.articles, INITIAL_ARTICLES)
+    loadSavedState(STORAGE_KEYS.articles, INITIAL_ARTICLES).map((item) => ({
+      ...item,
+      coverImageUrl:
+        sanitizeLoadedImageUrl(
+          item.coverImageUrl,
+          INITIAL_ARTICLE_IMAGE_MAP.get(item.id) || ''
+        ) || undefined,
+    }))
   );
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>(() => {
     const validCategories: PortfolioCategory[] = ['물류', '식당', '스포츠', '공장', '생활', '기타'];
@@ -175,6 +212,10 @@ export default function App() {
     return loaded.map((item) => ({
       ...item,
       category: validCategories.includes(item.category) ? item.category : '기타',
+      imageUrl: sanitizeLoadedImageUrl(
+        item.imageUrl,
+        INITIAL_PORTFOLIO_IMAGE_MAP.get(item.id) || ''
+      ),
     }));
   });
   const [services, setServices] = useState<ServicePackage[]>(() =>
@@ -184,53 +225,432 @@ export default function App() {
     loadSavedState(STORAGE_KEYS.inquiries, INITIAL_INQUIRIES)
   );
 
-  // 2. 화면 모드 및 관리자 인증 상태
+  // 2. Firebase 인증 및 서버 동기화 상태
+  const [authReady, setAuthReady] = useState(false);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [hasRemoteConfig, setHasRemoteConfig] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'public' | 'admin'>('public');
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
-  // 3. 실제 수정 시에만 로컬 스토리지에 저장 (초기 로드 시 기본값 고착 방지)
+  // 최신 상태 및 Firestore 문서 존재 여부 추적 Ref (디바운스 저장 및 불변 필드 보호용)
+  const configRef = useRef(config);
+  configRef.current = config;
+  const articlesRef = useRef(articles);
+  articlesRef.current = articles;
+  const portfolioRef = useRef(portfolio);
+  portfolioRef.current = portfolio;
+  const servicesRef = useRef(services);
+  servicesRef.current = services;
+
+  const hasRemoteConfigRef = useRef(false);
+  const persistedArticleIdsRef = useRef<Set<string>>(new Set());
+  const persistedPortfolioIdsRef = useRef<Set<string>>(new Set());
+  const persistedServiceIdsRef = useRef<Set<string>>(new Set());
+
+  const dirtyConfigRef = useRef(false);
+  const dirtyServicesRef = useRef(false);
+  const configSaveTimerRef = useRef<number | null>(null);
+  const servicesSaveTimerRef = useRef<number | null>(null);
+
+  // 3. Firebase Auth 상태 구독
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const isAdmin = await verifyAdminUser(user);
+        setIsAdminAuthenticated(isAdmin);
+      } else {
+        setIsAdminAuthenticated(false);
+      }
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // 4. Firestore 데이터 1회 로드 (공개 데이터 -> 로그인 시 관리자 전체 데이터)
+  useEffect(() => {
+    if (!authReady) return;
+    let cancelled = false;
+
+    const loadRemote = async () => {
+      try {
+        const remote = await fetchCmsFromFirestore(isAdminAuthenticated);
+        if (cancelled) return;
+
+        hasRemoteConfigRef.current = remote.hasRemoteConfig;
+        setHasRemoteConfig(remote.hasRemoteConfig);
+        persistedArticleIdsRef.current = remote.persistedArticleIds;
+        persistedPortfolioIdsRef.current = remote.persistedPortfolioIds;
+        persistedServiceIdsRef.current = remote.persistedServiceIds;
+
+        if (remote.hasRemoteConfig && remote.config) {
+          const normalized = normalizeConfig(remote.config);
+          setConfig(normalized);
+          saveToStorage(STORAGE_KEYS.config, normalized);
+        }
+        if (remote.articles.length > 0 || remote.hasRemoteConfig) {
+          setArticles(remote.articles);
+          saveToStorage(STORAGE_KEYS.articles, remote.articles);
+        }
+        if (remote.portfolio.length > 0 || remote.hasRemoteConfig) {
+          setPortfolio(remote.portfolio);
+          saveToStorage(STORAGE_KEYS.portfolio, remote.portfolio);
+        }
+        if (remote.services.length > 0 || remote.hasRemoteConfig) {
+          setServices(remote.services);
+          saveToStorage(STORAGE_KEYS.services, remote.services);
+        }
+        if (isAdminAuthenticated) {
+          setInquiries(remote.inquiries);
+          saveToStorage(STORAGE_KEYS.inquiries, remote.inquiries);
+        }
+      } catch (err) {
+        console.error('Firestore 데이터 불러오기 실패:', err);
+      }
+    };
+
+    void loadRemote();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, isAdminAuthenticated]);
+
+  // 5. 전체 데이터 일괄 동기화 (최초 등록 또는 수동 저장 버튼용)
+  const syncAllToServer = useCallback(async (deleteRemovedDocs = false) => {
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      if (configSaveTimerRef.current !== null) {
+        window.clearTimeout(configSaveTimerRef.current);
+        configSaveTimerRef.current = null;
+      }
+      if (servicesSaveTimerRef.current !== null) {
+        window.clearTimeout(servicesSaveTimerRef.current);
+        servicesSaveTimerRef.current = null;
+      }
+
+      const result = await syncAllCmsToFirestore({
+        config: configRef.current,
+        articles: articlesRef.current,
+        portfolio: portfolioRef.current,
+        services: servicesRef.current,
+        existingRemoteConfig: hasRemoteConfigRef.current,
+        persistedArticleIds: persistedArticleIdsRef.current,
+        persistedPortfolioIds: persistedPortfolioIdsRef.current,
+        persistedServiceIds: persistedServiceIdsRef.current,
+        deleteRemovedDocs,
+      });
+
+      hasRemoteConfigRef.current = true;
+      setHasRemoteConfig(true);
+      persistedArticleIdsRef.current = result.persistedArticleIds;
+      persistedPortfolioIdsRef.current = result.persistedPortfolioIds;
+      persistedServiceIdsRef.current = result.persistedServiceIds;
+      dirtyConfigRef.current = false;
+      dirtyServicesRef.current = false;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '알 수 없는 저장 오류';
+      setSyncError(msg);
+      throw err;
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  /**
+   * 최초 서버 등록 전이라면 먼저 전체 컬렉션을 초기화해 누락을 방지합니다.
+   */
+  const ensureRemoteInitialized = useCallback(async () => {
+    if (!hasRemoteConfigRef.current) {
+      await syncAllToServer(false);
+      return true;
+    }
+    return false;
+  }, [syncAllToServer]);
+
+  // 6. 디바운스된 Config / Services 저장 (타이핑 시 과도한 쓰기 방지)
+  const flushPendingEdits = useCallback(async () => {
+    if (!isAdminAuthenticated) return;
+    if (configSaveTimerRef.current !== null) {
+      window.clearTimeout(configSaveTimerRef.current);
+      configSaveTimerRef.current = null;
+    }
+    if (servicesSaveTimerRef.current !== null) {
+      window.clearTimeout(servicesSaveTimerRef.current);
+      servicesSaveTimerRef.current = null;
+    }
+
+    if (!dirtyConfigRef.current && !dirtyServicesRef.current) return;
+
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      if (!hasRemoteConfigRef.current) {
+        await syncAllToServer(false);
+        return;
+      }
+      if (dirtyConfigRef.current) {
+        await saveSiteConfigToFirestore(configRef.current, true);
+        dirtyConfigRef.current = false;
+      }
+      if (dirtyServicesRef.current) {
+        const nextIds = await saveServicesToFirestore(
+          servicesRef.current,
+          persistedServiceIdsRef.current
+        );
+        persistedServiceIdsRef.current = nextIds;
+        dirtyServicesRef.current = false;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '자동 저장 오류';
+      setSyncError(msg);
+      throw err;
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [isAdminAuthenticated, syncAllToServer]);
+
   const updateConfig: React.Dispatch<React.SetStateAction<SiteConfig>> = (updater) => {
     setConfig((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
+      configRef.current = next;
       saveToStorage(STORAGE_KEYS.config, next);
       return next;
     });
-  };
 
-  const updateArticles: React.Dispatch<React.SetStateAction<MagazineArticle[]>> = (updater) => {
-    setArticles((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      saveToStorage(STORAGE_KEYS.articles, next);
-      return next;
-    });
-  };
-
-  const updatePortfolio: React.Dispatch<React.SetStateAction<PortfolioItem[]>> = (updater) => {
-    setPortfolio((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      saveToStorage(STORAGE_KEYS.portfolio, next);
-      return next;
-    });
+    if (isAdminAuthenticated) {
+      dirtyConfigRef.current = true;
+      if (configSaveTimerRef.current !== null) {
+        window.clearTimeout(configSaveTimerRef.current);
+      }
+      configSaveTimerRef.current = window.setTimeout(() => {
+        configSaveTimerRef.current = null;
+        void flushPendingEdits().catch((err) => {
+          console.error('설정 자동 저장 실패:', err);
+        });
+      }, 500);
+    }
   };
 
   const updateServices: React.Dispatch<React.SetStateAction<ServicePackage[]>> = (updater) => {
     setServices((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
+      servicesRef.current = next;
       saveToStorage(STORAGE_KEYS.services, next);
       return next;
     });
+
+    if (isAdminAuthenticated) {
+      dirtyServicesRef.current = true;
+      if (servicesSaveTimerRef.current !== null) {
+        window.clearTimeout(servicesSaveTimerRef.current);
+      }
+      servicesSaveTimerRef.current = window.setTimeout(() => {
+        servicesSaveTimerRef.current = null;
+        void flushPendingEdits().catch((err) => {
+          console.error('서비스 자동 저장 실패:', err);
+        });
+      }, 500);
+    }
   };
 
-  const updateInquiries: React.Dispatch<React.SetStateAction<InquiryItem[]>> = (updater) => {
+  // 7. 게시글 / 포트폴리오 / 문의 개별 Firestore CRUD 핸들러
+  const handleSaveArticle = async (target: MagazineArticle) => {
+    setIsSyncing(true);
+    try {
+      const nextList = articlesRef.current.some((a) => a.id === target.id)
+        ? articlesRef.current.map((a) => (a.id === target.id ? target : a))
+        : [target, ...articlesRef.current];
+      articlesRef.current = nextList;
+      setArticles(nextList);
+      saveToStorage(STORAGE_KEYS.articles, nextList);
+
+      const initializedNow = await ensureRemoteInitialized();
+      if (!initializedNow) {
+        const exists = persistedArticleIdsRef.current.has(target.id);
+        const sortOrder = Math.max(0, nextList.findIndex((a) => a.id === target.id));
+        const savedId = await saveArticleToFirestore(target, sortOrder, exists);
+        persistedArticleIdsRef.current.add(savedId);
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleDeleteArticle = async (id: string) => {
+    setIsSyncing(true);
+    try {
+      const nextList = articlesRef.current.filter((a) => a.id !== id);
+      articlesRef.current = nextList;
+      setArticles(nextList);
+      saveToStorage(STORAGE_KEYS.articles, nextList);
+
+      const initializedNow = await ensureRemoteInitialized();
+      if (!initializedNow && persistedArticleIdsRef.current.has(id)) {
+        await deleteArticleFromFirestore(id);
+        persistedArticleIdsRef.current.delete(id);
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleToggleArticleStatus = async (id: string) => {
+    const target = articlesRef.current.find((a) => a.id === id);
+    if (!target) return;
+    const nextStatus: MagazineArticle['status'] =
+      target.status === '게시됨' ? '임시저장' : '게시됨';
+    const nextList: MagazineArticle[] = articlesRef.current.map((a) =>
+      a.id === id ? { ...a, status: nextStatus } : a
+    );
+    articlesRef.current = nextList;
+    setArticles(nextList);
+    saveToStorage(STORAGE_KEYS.articles, nextList);
+
+    const initializedNow = await ensureRemoteInitialized();
+    if (!initializedNow) {
+      if (persistedArticleIdsRef.current.has(id)) {
+        await toggleArticleStatusInFirestore(id, nextStatus);
+      } else {
+        const updated = nextList.find((a) => a.id === id);
+        if (updated) {
+          const savedId = await saveArticleToFirestore(updated, 0, false);
+          persistedArticleIdsRef.current.add(savedId);
+        }
+      }
+    }
+  };
+
+  const handleUpdateArticleCover = async (id: string, nextUrl: string | undefined) => {
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      const nextList = articlesRef.current.map((a) =>
+        a.id === id ? { ...a, coverImageUrl: nextUrl } : a
+      );
+      articlesRef.current = nextList;
+      setArticles(nextList);
+      saveToStorage(STORAGE_KEYS.articles, nextList);
+
+      const initializedNow = await ensureRemoteInitialized();
+      if (!initializedNow) {
+        if (persistedArticleIdsRef.current.has(id)) {
+          await updateArticleCoverInFirestore(id, nextUrl);
+        } else {
+          const target = nextList.find((a) => a.id === id);
+          if (target) {
+            const sortOrder = Math.max(0, nextList.findIndex((a) => a.id === id));
+            const savedId = await saveArticleToFirestore(target, sortOrder, false);
+            persistedArticleIdsRef.current.add(savedId);
+          }
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '이미지 저장 오류';
+      setSyncError(msg);
+      throw err;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleSavePortfolio = async (target: PortfolioItem) => {
+    setIsSyncing(true);
+    try {
+      const nextList = portfolioRef.current.some((p) => p.id === target.id)
+        ? portfolioRef.current.map((p) => (p.id === target.id ? target : p))
+        : [target, ...portfolioRef.current];
+      portfolioRef.current = nextList;
+      setPortfolio(nextList);
+      saveToStorage(STORAGE_KEYS.portfolio, nextList);
+
+      const initializedNow = await ensureRemoteInitialized();
+      if (!initializedNow) {
+        const exists = persistedPortfolioIdsRef.current.has(target.id);
+        const sortOrder = Math.max(0, nextList.findIndex((p) => p.id === target.id));
+        const savedId = await savePortfolioToFirestore(target, sortOrder, exists);
+        persistedPortfolioIdsRef.current.add(savedId);
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleDeletePortfolio = async (id: string) => {
+    setIsSyncing(true);
+    try {
+      const nextList = portfolioRef.current.filter((p) => p.id !== id);
+      portfolioRef.current = nextList;
+      setPortfolio(nextList);
+      saveToStorage(STORAGE_KEYS.portfolio, nextList);
+
+      const initializedNow = await ensureRemoteInitialized();
+      if (!initializedNow && persistedPortfolioIdsRef.current.has(id)) {
+        await deletePortfolioFromFirestore(id);
+        persistedPortfolioIdsRef.current.delete(id);
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleUpdatePortfolioImage = async (id: string, nextUrl: string) => {
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      const nextList = portfolioRef.current.map((p) =>
+        p.id === id ? { ...p, imageUrl: nextUrl } : p
+      );
+      portfolioRef.current = nextList;
+      setPortfolio(nextList);
+      saveToStorage(STORAGE_KEYS.portfolio, nextList);
+
+      const initializedNow = await ensureRemoteInitialized();
+      if (!initializedNow) {
+        if (persistedPortfolioIdsRef.current.has(id)) {
+          await updatePortfolioImageInFirestore(id, nextUrl);
+        } else {
+          const target = nextList.find((p) => p.id === id);
+          if (target) {
+            const sortOrder = Math.max(0, nextList.findIndex((p) => p.id === id));
+            const savedId = await savePortfolioToFirestore(target, sortOrder, false);
+            persistedPortfolioIdsRef.current.add(savedId);
+          }
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '이미지 저장 오류';
+      setSyncError(msg);
+      throw err;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleToggleInquiryStatus = async (id: string) => {
+    const target = inquiries.find((i) => i.id === id);
+    if (!target) return;
+    const nextStatus: InquiryItem['status'] =
+      target.status === '답변 대기' ? '상담 완료' : '답변 대기';
     setInquiries((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const next = prev.map((inq) => (inq.id === id ? { ...inq, status: nextStatus } : inq));
       saveToStorage(STORAGE_KEYS.inquiries, next);
       return next;
     });
+    await toggleInquiryStatusInFirestore(id, nextStatus);
   };
 
-  // 4. 테마 색상(배경·주황 포인트 컬러) 및 서체 CSS 변수 실시간 반영
+  const handleDeleteInquiry = async (id: string) => {
+    setInquiries((prev) => {
+      const next = prev.filter((inq) => inq.id !== id);
+      saveToStorage(STORAGE_KEYS.inquiries, next);
+      return next;
+    });
+    await deleteInquiryFromFirestore(id);
+  };
+
+  // 8. 테마 색상(배경·주황 포인트 컬러) 및 서체 CSS 변수 실시간 반영
   useEffect(() => {
     const root = document.documentElement;
     const preset = FONT_PRESETS[config.fontPreset] || FONT_PRESETS['editorial-sans'];
@@ -241,7 +661,7 @@ export default function App() {
     root.style.setProperty('--site-font-body', preset.bodyFont);
   }, [config.backgroundColor, config.accentColor, config.fontPreset]);
 
-  // 5. SEO 메타 태그(title, description, keywords, og:*) 실시간 DOM 업데이트
+  // 9. SEO 메타 태그(title, description, keywords, og:*) 실시간 DOM 업데이트
   useEffect(() => {
     document.title = config.seo.title || config.brandName;
 
@@ -279,36 +699,34 @@ export default function App() {
     }
   };
 
-  // 새 문의 접수 처리
-  const handleSubmitInquiry = (
+  // 새 문의 접수 처리 (공개 사용자 포함 누구나 Firestore에 생성 가능)
+  const handleSubmitInquiry = async (
     payload: Omit<InquiryItem, 'id' | 'createdAt' | 'status'>
   ) => {
-    const now = new Date();
-    const formattedDate = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(
-      2,
-      '0'
-    )}.${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(
-      2,
-      '0'
-    )}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    const newItem: InquiryItem = {
-      ...payload,
-      id: `inq-${Date.now()}`,
-      createdAt: formattedDate,
-      status: '답변 대기',
-    };
-    updateInquiries((prev) => [newItem, ...prev]);
+    const created = await createInquiryInFirestore(payload);
+    setInquiries((prev) => {
+      const next = [created, ...prev];
+      saveToStorage(STORAGE_KEYS.inquiries, next);
+      return next;
+    });
   };
 
-  // 초기 샘플 데이터 전체 복원
-  const handleResetDefaults = () => {
+  // 초기 샘플 데이터 전체 복원 (Firestore 동기화 포함)
+  const handleResetDefaults = async () => {
+    configRef.current = INITIAL_SITE_CONFIG;
+    articlesRef.current = INITIAL_ARTICLES;
+    portfolioRef.current = INITIAL_PORTFOLIO;
+    servicesRef.current = INITIAL_SERVICES;
+
     setConfig(INITIAL_SITE_CONFIG);
     setArticles(INITIAL_ARTICLES);
     setPortfolio(INITIAL_PORTFOLIO);
     setServices(INITIAL_SERVICES);
-    setInquiries(INITIAL_INQUIRIES);
     Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+
+    if (isAdminAuthenticated) {
+      await syncAllToServer(true);
+    }
   };
 
   // 관리자 대시보드 모드 렌더링
@@ -320,19 +738,33 @@ export default function App() {
         portfolio={portfolio}
         services={services}
         inquiries={inquiries}
+        hasRemoteConfig={hasRemoteConfig}
+        isSyncing={isSyncing}
+        syncError={syncError}
         onUpdateConfig={updateConfig}
-        onUpdateArticles={updateArticles}
-        onUpdatePortfolio={updatePortfolio}
         onUpdateServices={updateServices}
-        onUpdateInquiries={updateInquiries}
+        onSaveAllToServer={() => syncAllToServer(false)}
+        onSaveArticle={handleSaveArticle}
+        onDeleteArticle={handleDeleteArticle}
+        onToggleArticleStatus={handleToggleArticleStatus}
+        onUpdateArticleCover={handleUpdateArticleCover}
+        onSavePortfolio={handleSavePortfolio}
+        onDeletePortfolio={handleDeletePortfolio}
+        onUpdatePortfolioImage={handleUpdatePortfolioImage}
+        onToggleInquiryStatus={handleToggleInquiryStatus}
+        onDeleteInquiry={handleDeleteInquiry}
         onResetDefaults={handleResetDefaults}
         onExitToSite={() => {
+          void flushPendingEdits();
           setViewMode('public');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onLogout={() => {
-          setIsAdminAuthenticated(false);
-          setViewMode('public');
+          void flushPendingEdits().finally(() => {
+            void signOut(auth);
+            setIsAdminAuthenticated(false);
+            setViewMode('public');
+          });
         }}
       />
     );
@@ -373,17 +805,14 @@ export default function App() {
           latestIssueLabel={config.latestIssueLabel}
         />
 
-        {/* 3. 아카이브 & 9:16 쇼케이스 (기존 게시글 그리드 자리로 이동 배치) */}
+        {/* 3. 아카이브 & 9:16 쇼케이스 */}
         <PortfolioSection portfolio={portfolio} accentColor={config.accentColor} />
 
         {/* 4. 편한 이우생활 가이드 */}
         <YiwuLifeSection articles={articles} accentColor={config.accentColor} />
 
         {/* 5. 디자인 & 인쇄 서비스 패키지 */}
-        <ServicesSection
-          services={services}
-          accentColor={config.accentColor}
-        />
+        <ServicesSection services={services} accentColor={config.accentColor} />
 
         {/* 6. 문의하기 & 소셜 미디어 채널 */}
         <ContactSection
@@ -397,7 +826,7 @@ export default function App() {
       {/* 푸터 */}
       <Footer config={config} onAdminAction={handleAdminAction} />
 
-      {/* 관리자 로그인 모달 */}
+      {/* 관리자 로그인 모달 (Firebase Google Auth) */}
       <AdminLoginModal
         isOpen={isLoginModalOpen}
         accentColor={config.accentColor}

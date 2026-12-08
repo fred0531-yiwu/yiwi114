@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen } from 'lucide-react';
 import { SiteConfig } from '../types/cms';
+import { DEFAULT_HERO_IMAGE_URL, isPosterArtworkUrl } from '../utils/imageUtils';
 
 interface HeroSectionProps {
   config: SiteConfig;
@@ -20,9 +21,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onExplorePortfolio,
   onJumpContact,
 }) => {
+  const [heroSrc, setHeroSrc] = useState(config.heroImageUrl || DEFAULT_HERO_IMAGE_URL);
   const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
+    setHeroSrc(config.heroImageUrl || DEFAULT_HERO_IMAGE_URL);
     setImageError(false);
   }, [config.heroImageUrl]);
 
@@ -99,12 +102,18 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           {/* 우측: 16:9 매거진 스튜디오 메인 비주얼 (높이 매칭) */}
           <div className="lg:col-span-6">
             <div className="relative h-full min-h-[300px] overflow-hidden rounded-xl border border-white/15 bg-neutral-950">
-              {!imageError && config.heroImageUrl ? (
+              {!imageError && heroSrc && !isPosterArtworkUrl(heroSrc) ? (
                 <img
-                  src={config.heroImageUrl}
+                  src={heroSrc}
                   alt={`${config.brandName} 매거진 에디토리얼 화보`}
                   referrerPolicy="no-referrer"
-                  onError={() => setImageError(true)}
+                  onError={() => {
+                    if (heroSrc !== DEFAULT_HERO_IMAGE_URL) {
+                      setHeroSrc(DEFAULT_HERO_IMAGE_URL);
+                    } else {
+                      setImageError(true);
+                    }
+                  }}
                   className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.02]"
                 />
               ) : (

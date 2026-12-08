@@ -16,6 +16,7 @@ import {
   Trash2,
   Edit3,
   Upload,
+  Save,
 } from 'lucide-react';
 import { FONT_PRESETS } from '../data/initialData';
 import {
@@ -28,6 +29,7 @@ import {
   ServicePackage,
   SiteConfig,
 } from '../types/cms';
+import { compressImageFile, DEFAULT_LOGO_URL } from '../utils/imageUtils';
 
 interface AdminDashboardProps {
   config: SiteConfig;
@@ -35,12 +37,22 @@ interface AdminDashboardProps {
   portfolio: PortfolioItem[];
   services: ServicePackage[];
   inquiries: InquiryItem[];
+  hasRemoteConfig: boolean;
+  isSyncing: boolean;
+  syncError: string | null;
   onUpdateConfig: React.Dispatch<React.SetStateAction<SiteConfig>>;
-  onUpdateArticles: React.Dispatch<React.SetStateAction<MagazineArticle[]>>;
-  onUpdatePortfolio: React.Dispatch<React.SetStateAction<PortfolioItem[]>>;
   onUpdateServices: React.Dispatch<React.SetStateAction<ServicePackage[]>>;
-  onUpdateInquiries: React.Dispatch<React.SetStateAction<InquiryItem[]>>;
-  onResetDefaults: () => void;
+  onSaveAllToServer: () => Promise<void>;
+  onSaveArticle: (article: MagazineArticle) => Promise<void>;
+  onDeleteArticle: (id: string) => Promise<void>;
+  onToggleArticleStatus: (id: string) => Promise<void>;
+  onUpdateArticleCover: (id: string, nextUrl: string | undefined) => Promise<void>;
+  onSavePortfolio: (item: PortfolioItem) => Promise<void>;
+  onDeletePortfolio: (id: string) => Promise<void>;
+  onUpdatePortfolioImage: (id: string, nextUrl: string) => Promise<void>;
+  onToggleInquiryStatus: (id: string) => Promise<void>;
+  onDeleteInquiry: (id: string) => Promise<void>;
+  onResetDefaults: () => Promise<void>;
   onExitToSite: () => void;
   onLogout: () => void;
 }
@@ -147,11 +159,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   portfolio,
   services,
   inquiries,
+  hasRemoteConfig,
+  isSyncing,
+  syncError,
   onUpdateConfig,
-  onUpdateArticles,
-  onUpdatePortfolio,
   onUpdateServices,
-  onUpdateInquiries,
+  onSaveAllToServer,
+  onSaveArticle,
+  onDeleteArticle,
+  onToggleArticleStatus,
+  onUpdateArticleCover,
+  onSavePortfolio,
+  onDeletePortfolio,
+  onUpdatePortfolioImage,
+  onToggleInquiryStatus,
+  onDeleteInquiry,
   onResetDefaults,
   onExitToSite,
   onLogout,
@@ -184,8 +206,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   /**
-   * 로컬 이미지 파일을 브라우저 저장 한도(localStorage)에 안전하게 저장될 수 있도록
-   * 최대 1280px로 리사이즈·압축한 Data URL로 변환하는 헬퍼
+   * 로컬 이미지 파일을 Firestore 문서 크기 한도(1 MiB 미만)에 맞게
+   * 잘림 없이 리사이즈·압축한 Data URL로 변환하는 헬퍼
    */
   const handleImageFileUpload = (
     event: React.ChangeEvent<HTMLInputElement>,
@@ -197,78 +219,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     event.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!rawDataUrl) return;
-
-      if (file.type === 'image/svg+xml') {
-        onLoadUrl(rawDataUrl);
-        showToast(options?.customToast || '이미지가 업로드되어 즉시 반영되었습니다.');
-        return;
-      }
-
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxDim = options?.preserveAlpha ? 512 : 1280;
-          let { width, height } = img;
-          if (width > maxDim || height > maxDim) {
-            const ratio = Math.min(maxDim / width, maxDim / height);
-            width = Math.round(width * ratio);
-            height = Math.round(height * ratio);
-          }
-
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            onLoadUrl(rawDataUrl);
-            showToast(options?.customToast || '이미지가 업로드되어 즉시 반영되었습니다.');
-            return;
-          }
-
-          ctx.drawImage(img, 0, 0, width, height);
-          const isPng = options?.preserveAlpha && file.type === 'image/png';
-          const compressed = isPng
-            ? canvas.toDataURL('image/png')
-            : canvas.toDataURL('image/jpeg', 0.84);
-
-          onLoadUrl(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
-          showToast(options?.customToast || '이미지가 업로드되어 즉시 반영되었습니다.');
-        } catch {
-          onLoadUrl(rawDataUrl);
-          showToast(options?.customToast || '이미지가 업로드되어 즉시 반영되었습니다.');
-        }
-      };
-      img.onerror = () => {
-        onLoadUrl(rawDataUrl);
-        showToast(options?.customToast || '이미지가 업로드되어 즉시 반영되었습니다.');
-      };
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
+    void compressImageFile(file, { preserveAlpha: options?.preserveAlpha })
+      .then((dataUrl) => {
+        onLoadUrl(dataUrl);
+        showToast(options?.customToast || '이미지가 업로드되어 서버에 반영됩니다.');
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : '이미지 업로드 처리 중 오류가 발생했습니다.'
+        );
+      });
   };
 
-  /** 게시글 커버 이미지 변경 시 편집 폼과 실제 게시글 목록을 동시에 즉시 반영 */
+  /** 게시글 커버 이미지 변경 시 편집 폼과 실제 게시글 목록·서버를 동시에 즉시 반영 */
   const applyArticleCoverImage = (articleId: string, nextUrl: string | undefined) => {
     setEditingArticle((prev) =>
       prev && prev.id === articleId ? { ...prev, coverImageUrl: nextUrl } : prev
     );
-    onUpdateArticles((prev) =>
-      prev.map((a) => (a.id === articleId ? { ...a, coverImageUrl: nextUrl } : a))
-    );
+    if (articles.some((a) => a.id === articleId)) {
+      void onUpdateArticleCover(articleId, nextUrl).catch(() => {
+        showToast('서버 저장 중 오류가 발생했습니다.');
+      });
+    }
   };
 
-  /** 포트폴리오 이미지 변경 시 편집 폼과 실제 포트폴리오 목록을 동시에 즉시 반영 */
+  /** 포트폴리오 이미지 변경 시 편집 폼과 실제 포트폴리오 목록·서버를 동시에 즉시 반영 */
   const applyPortfolioImage = (portfolioId: string, nextUrl: string) => {
     setEditingPortfolio((prev) =>
       prev && prev.id === portfolioId ? { ...prev, imageUrl: nextUrl } : prev
     );
-    onUpdatePortfolio((prev) =>
-      prev.map((p) => (p.id === portfolioId ? { ...p, imageUrl: nextUrl } : p))
-    );
+    if (portfolio.some((p) => p.id === portfolioId)) {
+      void onUpdatePortfolioImage(portfolioId, nextUrl).catch(() => {
+        showToast('서버 저장 중 오류가 발생했습니다.');
+      });
+    }
   };
 
   // 필터링된 게시글 목록
@@ -312,35 +298,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setIsArticleFormOpen(true);
   };
 
-  const handleSaveArticle = (e: React.FormEvent) => {
+  const handleSaveArticle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingArticle || !editingArticle.title.trim()) return;
 
     const target = editingArticle;
     const exists = articles.some((a) => a.id === target.id);
-    onUpdateArticles((prev) =>
-      prev.some((a) => a.id === target.id)
-        ? prev.map((a) => (a.id === target.id ? target : a))
-        : [target, ...prev]
-    );
-    setIsArticleFormOpen(false);
-    setEditingArticle(null);
-    showToast(exists ? '게시글이 수정되었습니다.' : '새 게시글이 등록되었습니다.');
+    try {
+      await onSaveArticle(target);
+      setIsArticleFormOpen(false);
+      setEditingArticle(null);
+      showToast(exists ? '게시글이 서버에 저장되었습니다.' : '새 게시글이 서버에 등록되었습니다.');
+    } catch {
+      showToast('게시글 저장 중 오류가 발생했습니다.');
+    }
   };
 
-  const handleDeleteArticle = (id: string) => {
-    onUpdateArticles((prev) => prev.filter((a) => a.id !== id));
-    showToast('게시글이 삭제되었습니다.');
+  const handleDeleteArticle = async (id: string) => {
+    try {
+      await onDeleteArticle(id);
+      showToast('게시글이 삭제되었습니다.');
+    } catch {
+      showToast('게시글 삭제 중 오류가 발생했습니다.');
+    }
   };
 
-  const handleToggleArticleStatus = (id: string) => {
-    onUpdateArticles((prev) =>
-      prev.map((a) =>
-        a.id === id
-          ? { ...a, status: a.status === '게시됨' ? '임시저장' : '게시됨' }
-          : a
-      )
-    );
+  const handleToggleArticleStatus = async (id: string) => {
+    try {
+      await onToggleArticleStatus(id);
+    } catch {
+      showToast('상태 변경 중 오류가 발생했습니다.');
+    }
   };
 
   // =========================================================================
@@ -361,25 +349,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setIsPortfolioFormOpen(true);
   };
 
-  const handleSavePortfolio = (e: React.FormEvent) => {
+  const handleSavePortfolio = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPortfolio || !editingPortfolio.title.trim()) return;
 
     const target = editingPortfolio;
     const exists = portfolio.some((p) => p.id === target.id);
-    onUpdatePortfolio((prev) =>
-      prev.some((p) => p.id === target.id)
-        ? prev.map((p) => (p.id === target.id ? target : p))
-        : [target, ...prev]
-    );
-    setIsPortfolioFormOpen(false);
-    setEditingPortfolio(null);
-    showToast(exists ? '포트폴리오가 수정되었습니다.' : '새 9:16 포트폴리오가 추가되었습니다.');
+    try {
+      await onSavePortfolio(target);
+      setIsPortfolioFormOpen(false);
+      setEditingPortfolio(null);
+      showToast(
+        exists
+          ? '포트폴리오가 서버에 저장되었습니다.'
+          : '새 9:16 포트폴리오가 서버에 추가되었습니다.'
+      );
+    } catch {
+      showToast('포트폴리오 저장 중 오류가 발생했습니다.');
+    }
   };
 
-  const handleDeletePortfolio = (id: string) => {
-    onUpdatePortfolio((prev) => prev.filter((p) => p.id !== id));
-    showToast('포트폴리오 항목이 삭제되었습니다.');
+  const handleDeletePortfolio = async (id: string) => {
+    try {
+      await onDeletePortfolio(id);
+      showToast('포트폴리오 항목이 삭제되었습니다.');
+    } catch {
+      showToast('포트폴리오 삭제 중 오류가 발생했습니다.');
+    }
   };
 
   // =========================================================================
@@ -395,19 +391,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
   };
 
-  const handleToggleInquiryStatus = (id: string) => {
-    onUpdateInquiries(
-      inquiries.map((inq) =>
-        inq.id === id
-          ? { ...inq, status: inq.status === '답변 대기' ? '상담 완료' : '답변 대기' }
-          : inq
-      )
-    );
+  const handleToggleInquiryStatus = async (id: string) => {
+    try {
+      await onToggleInquiryStatus(id);
+    } catch {
+      showToast('문의 상태 변경 중 오류가 발생했습니다.');
+    }
   };
 
-  const handleDeleteInquiry = (id: string) => {
-    onUpdateInquiries(inquiries.filter((inq) => inq.id !== id));
-    showToast('문의 내역이 삭제되었습니다.');
+  const handleDeleteInquiry = async (id: string) => {
+    try {
+      await onDeleteInquiry(id);
+      showToast('문의 내역이 삭제되었습니다.');
+    } catch {
+      showToast('문의 삭제 중 오류가 발생했습니다.');
+    }
   };
 
   const sidebarItems: Array<{ id: AdminTab; label: string; icon: React.ReactNode; badge?: number }> = [
@@ -441,15 +439,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={async () => {
+                try {
+                  await onSaveAllToServer();
+                  showToast('모든 변경 사항이 Firebase 서버에 저장되었습니다.');
+                } catch {
+                  showToast('서버 저장 중 오류가 발생했습니다.');
+                }
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-neutral-100 transition-colors hover:bg-white/10 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isSyncing ? '저장 중...' : '서버에 저장'}</span>
+            </button>
+
             {confirmReset ? (
               <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs">
                 <span className="text-rose-200">초기 샘플로 복원할까요?</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetDefaults();
-                    setConfirmReset(false);
-                    showToast('모든 설정과 콘텐츠가 초기 샘플 데이터로 복원되었습니다.');
+                  onClick={async () => {
+                    try {
+                      await onResetDefaults();
+                      setConfirmReset(false);
+                      showToast('모든 설정과 콘텐츠가 초기 샘플 데이터로 복원되었습니다.');
+                    } catch {
+                      showToast('초기화 중 오류가 발생했습니다.');
+                    }
                   }}
                   className="font-semibold text-rose-300 underline"
                 >
@@ -567,13 +586,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </nav>
 
           <div className="mt-8 border-t border-white/10 pt-5 text-xs leading-relaxed text-neutral-500">
-            모든 변경 사항은 브라우저에 즉시 자동 저장되며, 상단의{' '}
+            모든 변경 사항은 Firebase 클라우드 서버에 자동 동기화되며, 상단의{' '}
             <strong className="text-neutral-300">사용자 화면 보기</strong>를 누르면 실시간 반영된 사이트를 바로 확인할 수 있습니다.
           </div>
         </aside>
 
         {/* 우측 콘텐츠 영역 */}
         <main className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
+          {syncError && (
+            <div
+              role="alert"
+              className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-5 py-4"
+            >
+              <div>
+                <p className="text-sm font-semibold text-rose-200">
+                  Firebase 서버 동기화 중 오류가 발생했습니다
+                </p>
+                <p className="mt-1 text-xs text-rose-100/80">{syncError}</p>
+              </div>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={async () => {
+                  try {
+                    await onSaveAllToServer();
+                    showToast('Firebase 서버에 다시 저장되었습니다.');
+                  } catch {
+                    showToast('서버 저장에 실패했습니다.');
+                  }
+                }}
+                className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/30 disabled:opacity-50"
+              >
+                다시 저장 시도
+              </button>
+            </div>
+          )}
+
+          {!hasRemoteConfig && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-5 py-4">
+              <div>
+                <p className="text-sm font-semibold text-amber-200">
+                  아직 Firebase 서버에 사이트 데이터가 초기 등록되지 않았습니다
+                </p>
+                <p className="mt-1 text-xs text-neutral-300">
+                  현재 작업 중인 내용을 서버에 한 번 업로드하면 재배포 후에도 모든 수정 내용이 그대로 유지됩니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={async () => {
+                  try {
+                    await onSaveAllToServer();
+                    showToast('현재 데이터가 Firebase 서버에 업로드되었습니다.');
+                  } catch {
+                    showToast('서버 업로드 중 오류가 발생했습니다.');
+                  }
+                }}
+                className="shrink-0 rounded-lg px-4 py-2 text-xs font-semibold text-neutral-950 transition-all hover:brightness-110 disabled:opacity-50"
+                style={{ backgroundColor: config.accentColor }}
+              >
+                {isSyncing ? '업로드 중...' : '지금 서버에 초기 데이터 저장'}
+              </button>
+            </div>
+          )}
+
           {/* ===============================================================
               TAB 1: 브랜드 · 디자인 실시간 편집
              =============================================================== */}
@@ -644,18 +721,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {/* 브랜드 로고 이미지 미리보기 및 교체 */}
                   <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/10 bg-[#050505] p-4">
                     <div className="flex items-center gap-3.5">
-                      {config.logoImageUrl ? (
-                        <img
-                          src={config.logoImageUrl}
-                          alt={`${config.brandName} 현재 로고`}
-                          referrerPolicy="no-referrer"
-                          className="h-12 w-12 shrink-0 rounded-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/5 text-xs text-neutral-500">
-                          없음
-                        </div>
-                      )}
+                      <AdminThumbnail
+                        src={config.logoImageUrl || DEFAULT_LOGO_URL}
+                        alt={`${config.brandName} 현재 로고`}
+                        accentColor={config.accentColor}
+                        className="h-12 w-12 rounded-full"
+                        label="없음"
+                      />
                       <div>
                         <p className="text-xs font-medium text-white">브랜드 심볼 로고</p>
                         <p className="mt-0.5 text-[11px] text-neutral-500">
@@ -682,14 +754,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           }
                         />
                       </label>
-                      {config.logoImageUrl !== '/assets/aistudio/Weixin_Image_20250420102028_70ff0ee8.png' && (
+                      {config.logoImageUrl !== DEFAULT_LOGO_URL && (
                         <button
                           type="button"
                           onClick={() =>
                             onUpdateConfig({
                               ...config,
-                              logoImageUrl:
-                                '/assets/aistudio/Weixin_Image_20250420102028_70ff0ee8.png',
+                              logoImageUrl: DEFAULT_LOGO_URL,
                             })
                           }
                           className="rounded-lg border border-white/15 px-3 py-2 text-xs text-neutral-300 hover:bg-white/5"
@@ -984,11 +1055,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             className="min-w-[170px] flex-1 rounded-lg border border-white/15 bg-[#0a0a0d] px-3 py-2 text-xs text-white focus:outline-none"
                           >
                             <option value="">내장 스튜디오 화보 선택...</option>
-                            {BUILTIN_IMAGES.map((img) => (
-                              <option key={img.url} value={img.url}>
-                                {img.label}
-                              </option>
-                            ))}
+                            {BUILTIN_IMAGES.filter((img) => !img.url.startsWith('editorial-')).map(
+                              (img) => (
+                                <option key={img.url} value={img.url}>
+                                  {img.label}
+                                </option>
+                              )
+                            )}
                           </select>
 
                           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-neutral-200 hover:bg-white/10">
@@ -2323,11 +2396,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </p>
                     <div className="mt-4 overflow-hidden rounded-lg border border-white/15 bg-[#050505]">
                       <div className="h-32 w-full overflow-hidden bg-neutral-900">
-                        <img
+                        <AdminThumbnail
                           src={config.heroImageUrl}
                           alt="OG 공유 이미지 미리보기"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
+                          accentColor={config.accentColor}
+                          className="h-full w-full rounded-none border-0"
+                          label="공유 이미지 없음"
                         />
                       </div>
                       <div className="p-4">

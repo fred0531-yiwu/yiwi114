@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Lock, X } from 'lucide-react';
+import { Lock, LogIn, X } from 'lucide-react';
+import { signInWithPopup, signOut } from 'firebase/auth';
+import { ADMIN_EMAIL, auth, googleProvider, verifyAdminUser } from '../firebase';
 
 interface AdminLoginModalProps {
   isOpen: boolean;
@@ -11,9 +13,8 @@ interface AdminLoginModalProps {
 
 /**
  * ============================================================================
- * 관리자 로그인 모달
- * - 비밀번호 인증(기본 체험용 코드: 1234 또는 원클릭 바로 입장)을 통해
- *   비전문가 관리자도 손쉽게 대시보드에 접속할 수 있습니다.
+ * 관리자 로그인 모달 (Firebase Google Auth 연동)
+ * - Firebase Authentication Google 로그인 팝업으로 관리자 권한을 검증합니다.
  * ============================================================================
  */
 export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
@@ -23,18 +24,39 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const [passcode, setPasscode] = useState('1234');
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (passcode.trim() === '1234' || passcode.trim().toLowerCase() === 'admin') {
-      setError('');
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setIsLoading(true);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const isAuthorized = await verifyAdminUser(result.user);
+      if (!isAuthorized) {
+        await signOut(auth);
+        setError(
+          `관리자 권한이 없는 계정(${result.user.email || '알 수 없음'})입니다. 관리자 계정(${ADMIN_EMAIL})으로 로그인해 주세요.`
+        );
+        return;
+      }
       onSuccess();
-    } else {
-      setError('관리자 접속 코드가 일치하지 않습니다. (기본 코드: 1234)');
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('로그인이 취소되었습니다. 다시 시도해 주세요.');
+      } else if (code === 'auth/popup-blocked') {
+        setError('브라우저에서 로그인 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.');
+      } else {
+        setError('Google 로그인 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+      }
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -60,7 +82,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                 {brandName} 관리자 인증
               </h2>
               <p className="text-xs text-neutral-400">
-                실시간 디자인 커스터마이징 &amp; 콘텐츠 CMS 접속
+                Firebase 클라우드 동기화 &amp; 실시간 콘텐츠 CMS 접속
               </p>
             </div>
           </div>
@@ -75,26 +97,18 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label htmlFor="admin-passcode" className="block text-xs font-medium text-neutral-300">
-              관리자 접속 코드
-            </label>
-            <input
-              id="admin-passcode"
-              type="password"
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              placeholder="접속 코드 입력"
-              className="mt-2 w-full rounded-lg border border-white/15 bg-[#050505] px-4 py-3 text-sm text-white focus:border-white/40 focus:outline-none"
-            />
-            <p className="mt-2 text-xs text-neutral-500">
-              체험용 기본 코드는 <span className="font-mono text-neutral-300">1234</span> 로 자동 입력되어 있습니다.
-            </p>
+        <div className="mt-5 space-y-4">
+          <p className="text-xs leading-relaxed text-neutral-300">
+            관리자 Google 계정으로 인증하면 수정한 로고, 문구, 게시글, 포트폴리오가{' '}
+            <strong className="text-white">Firebase 서버</strong>에 실시간 저장되어 배포된 모든 환경에 그대로 반영됩니다.
+          </p>
+
+          <div className="rounded-lg border border-white/10 bg-[#050505] px-4 py-3 text-xs text-neutral-400">
+            허용된 관리자 계정: <span className="font-mono text-neutral-200">{ADMIN_EMAIL}</span>
           </div>
 
           {error && (
-            <p role="alert" className="text-xs font-medium text-rose-400">
+            <p role="alert" className="text-xs font-medium leading-relaxed text-rose-400">
               {error}
             </p>
           )}
@@ -103,19 +117,23 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-lg border border-white/15 px-4 py-2 text-xs font-medium text-neutral-300 hover:bg-white/5"
+              disabled={isLoading}
+              className="min-h-[42px] rounded-lg border border-white/15 px-4 py-2 text-xs font-medium text-neutral-300 hover:bg-white/5 disabled:opacity-50"
             >
               취소
             </button>
             <button
-              type="submit"
-              className="min-h-[42px] rounded-lg px-5 py-2 text-xs font-semibold text-neutral-950 transition-all hover:brightness-110"
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isLoading}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg px-5 py-2 text-xs font-semibold text-neutral-950 transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               style={{ backgroundColor: accentColor }}
             >
-              대시보드 열기
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isLoading ? '인증 확인 중...' : 'Google 계정으로 로그인'}</span>
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

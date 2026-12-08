@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global site configuration, branding, hero settings, metrics, SEO metadata, contact info, and social links.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "logoImageUrl": { "type": "string", "minLength": 0, "maxLength": 350000 },
+        "brandTagline": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "heroKicker": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "heroTitle": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "heroSubtitle": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "heroPrimaryCta": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "heroSecondaryCta": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "heroImageUrl": { "type": "string", "minLength": 0, "maxLength": 500000 },
+        "heroBannerCaptionLeft": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "heroBannerCaptionRight": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "heroPurpleGradientOpacity": { "type": "number" },
+        "backgroundColor": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "accentColor": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "fontPreset": {
+          "type": "string",
+          "enum": ["editorial-sans", "luxury-serif", "modern-grotesk", "clean-ibm"]
+        },
+        "latestIssueLabel": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "heroMetrics": {
+          "type": "array",
+          "description": "Up to 8 hero metric items"
+        },
+        "seo": { "type": "object" },
+        "contact": { "type": "object" },
+        "social": { "type": "object" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "logoImageUrl",
+        "brandTagline",
+        "heroKicker",
+        "heroTitle",
+        "heroSubtitle",
+        "heroPrimaryCta",
+        "heroSecondaryCta",
+        "heroImageUrl",
+        "heroPurpleGradientOpacity",
+        "backgroundColor",
+        "accentColor",
+        "fontPreset",
+        "latestIssueLabel",
+        "heroMetrics",
+        "seo",
+        "contact",
+        "social",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MagazineArticle": {
+      "title": "MagazineArticle",
+      "description": "Monthly magazine cover stories, Yiwu life guides, and editorial announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "category": { "type": "string", "enum": ["매거진", "편한 이우생활", "공지사항"] },
+        "issueNumber": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "publishedAt": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "author": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "readTime": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "summary": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "content": { "type": "string", "minLength": 0, "maxLength": 20000 },
+        "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 500000 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["게시됨", "임시저장"] },
+        "sortOrder": { "type": "number" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "issueNumber",
+        "publishedAt",
+        "author",
+        "readTime",
+        "summary",
+        "content",
+        "featured",
+        "status",
+        "sortOrder",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortfolioItem": {
+      "title": "PortfolioItem",
+      "description": "9:16 editorial advertisement portfolio item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "client": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": { "type": "string", "enum": ["물류", "식당", "스포츠", "공장", "생활", "기타"] },
+        "issueOrYear": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 500000 },
+        "summary": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "deliverables": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "fallbackTone": { "type": "string", "enum": ["orange", "plum", "slate", "amber"] },
+        "sortOrder": { "type": "number" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "client",
+        "category",
+        "issueOrYear",
+        "imageUrl",
+        "summary",
+        "deliverables",
+        "sortOrder",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServicePackage": {
+      "title": "ServicePackage",
+      "description": "Design, print, and advertising service package with deliverables checklist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numberLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "iconName": { "type": "string", "enum": ["PenTool", "Globe", "BookOpen", "Compass"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "deliverables": { "type": "array" },
+        "startingPrice": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "duration": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "numberLabel",
+        "iconName",
+        "title",
+        "subtitle",
+        "description",
+        "deliverables",
+        "startingPrice",
+        "duration",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InquiryItem": {
+      "title": "InquiryItem",
+      "description": "Customer advertising & design partnership inquiry (contains PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyOrName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "contactInfo": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "serviceInterest": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "budgetRange": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "createdAtLabel": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["답변 대기", "상담 완료"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "companyOrName",
+        "contactInfo",
+        "email",
+        "serviceInterest",
+        "budgetRange",
+        "message",
+        "createdAtLabel",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized CMS administrator allowlist document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Site-wide configuration (uses document ID 'main'). Public get, Admin write."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/MagazineArticle" },
+      "description": "Magazine, Yiwu life guides, and notices. Public read when published, Admin full access."
+    },
+    "/portfolio/{portfolioId}": {
+      "schema": { "$ref": "#/entities/PortfolioItem" },
+      "description": "9:16 portfolio gallery showcase items. Public read, Admin write."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServicePackage" },
+      "description": "Service packages and deliverables checklists. Public read, Admin write."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/InquiryItem" },
+      "description": "Submitted partnership inquiries containing PII. Public create only, Admin read/update/delete."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role records keyed by Firebase Auth UID. Own get only, client writes denied."
+    }
+  }
+}
